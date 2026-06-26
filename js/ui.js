@@ -72,22 +72,22 @@ function setupToolbar() {
         }
     });
 
-    // Control de DirecciÃ³n (H/V)
-    const btnH = document.getElementById('dir-h');
-    const btnV = document.getElementById('dir-v');
-
-    if (btnH && btnV) {
-        btnH.addEventListener('click', () => {
-            btnH.classList.add('active');
-            btnV.classList.remove('active');
-            canvas.setAddDirection('R');
+    // Control de DirecciÃ³n â€” 4 botones (R, L, U, D)
+    const dir4Map = [
+        { id: 'dir-right', dir: 'R' },
+        { id: 'dir-left',  dir: 'L' },
+        { id: 'dir-up',    dir: 'U' },
+        { id: 'dir-down',  dir: 'D' },
+    ];
+    dir4Map.forEach(({ id, dir }) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+            dir4Map.forEach(b => document.getElementById(b.id)?.classList.remove('active'));
+            btn.classList.add('active');
+            canvas.setAddDirection(dir);
         });
-        btnV.addEventListener('click', () => {
-            btnV.classList.add('active');
-            btnH.classList.remove('active');
-            canvas.setAddDirection('D');
-        });
-    }
+    });
 
     // BotÃ³n Limpiar
     document.getElementById('btn-clear')?.addEventListener('click', () => {
@@ -97,14 +97,8 @@ function setupToolbar() {
         }
     });
 
-    const nextDirection = {
-        'R': 'D',
-        'D': 'L',
-        'L': 'U',
-        'U': 'R',
-        'H': 'D', // retrocompatibilidad
-        'V': 'L'  // retrocompatibilidad
-    };
+    const nextDirection = { 'R': 'D', 'D': 'L', 'L': 'U', 'U': 'R', 'H': 'D', 'V': 'L' };
+    const dirBtnMap    = { R: 'dir-right', L: 'dir-left', U: 'dir-up', D: 'dir-down' };
 
     // BotÃ³n Rotar
     document.getElementById('btn-rotate')?.addEventListener('click', () => {
@@ -112,18 +106,18 @@ function setupToolbar() {
             const comp = canvas.selectedComponent;
             if (comp.type !== 'ground') {
                 comp.direction = nextDirection[comp.direction] || 'R';
+                dir4Map.forEach(b => document.getElementById(b.id)?.classList.remove('active'));
+                document.getElementById(dirBtnMap[comp.direction])?.classList.add('active');
                 onCircuitChanged();
             }
         } else {
-            alert('Por favor, selecciona primero un componente en el lienzo (haciendo clic en Ã©l en modo Seleccionar) para poder rotarlo.');
+            alert('Selecciona primero un componente en modo Seleccionar para rotarlo.');
         }
     });
 
-    // Atajo de teclado (tecla R) para rotar el componente seleccionado
+    // Atajo de teclado R
     document.addEventListener('keydown', (e) => {
-        // Ignorar si se estÃ¡ escribiendo en el modal
         if (document.getElementById('edit-comp-value')) return;
-
         if (e.key === 'r' || e.key === 'R') {
             if (canvas && canvas.selectedComponent) {
                 const comp = canvas.selectedComponent;
@@ -134,7 +128,12 @@ function setupToolbar() {
             }
         }
     });
+
+    // Botones de anÃ¡lisis paso a paso
+    document.getElementById('btn-solve')?.addEventListener('click', openStepByStepModal);
+    document.getElementById('btn-generate-report')?.addEventListener('click', openStepByStepModal);
 }
+
 
 /**
  * Controla la navegaciÃ³n por pestaÃ±as de la barra lateral.
@@ -794,3 +793,397 @@ document.getElementById('circuit-canvas')?.addEventListener('click', (e) => {
         onCircuitChanged();
     }
 });
+
+/* ==========================================
+   ANÁLISIS PASO A PASO — MOTOR INTERACTIVO
+   ========================================== */
+
+/**
+ * Genera los pasos del análisis MNA del circuito actual y abre el modal.
+ */
+function openStepByStepModal() {
+    const solvedState = solveCircuit(circuit.components, circuit.wires);
+
+    if (!solvedState.success) {
+        alert('?? ' + (solvedState.error || 'El circuito no se pudo resolver. Verifica las conexiones.'));
+        return;
+    }
+    if (circuit.components.filter(c => c.type !== 'ground').length === 0) {
+        alert('Agrega al menos un componente al circuito para analizarlo.');
+        return;
+    }
+
+    const steps = buildAnalysisSteps(circuit, solvedState);
+    renderStepModal(steps);
+}
+
+/**
+ * Construye el arreglo de pasos del análisis MNA para el circuito dado.
+ */
+function buildAnalysisSteps(circuit, solvedState) {
+    const steps = [];
+    const { dsu, nodeVoltages, componentResults, nodeMap } = solvedState;
+    const comps = circuit.components.filter(c => c.type !== 'ground');
+    const resistors = comps.filter(c => c.type === 'resistor');
+    const vSources  = comps.filter(c => c.type === 'voltage_source');
+    const iSources  = comps.filter(c => c.type === 'current_source');
+
+    // Construir mapa de nodos (representante ? número de nodo)
+    const nodeIdxToName = {};
+    const nodeRepToName = {};
+    let groundRep = null;
+    for (const comp of circuit.components) {
+        if (comp.type === 'ground') {
+            groundRep = dsu.find(`${comp.x},${comp.y}`);
+            break;
+        }
+    }
+    // Si no hay tierra explícita, usar el primer nodo
+    if (!groundRep && circuit.components.length > 0) {
+        const terms = circuit.components[0].getTerminals();
+        if (terms.length > 0) groundRep = dsu.find(`${terms[0].x},${terms[0].y}`);
+    }
+
+    // Mapa representante ? nombre legible
+    const allReps = new Set(Object.keys(nodeVoltages));
+    let nIdx = 0;
+    allReps.forEach(rep => {
+        if (rep === groundRep) {
+            nodeRepToName[rep] = 'GND (0 V)';
+        } else {
+            nIdx++;
+            nodeRepToName[rep] = `N${nIdx}`;
+        }
+    });
+
+    // -- PASO 1: Identificar componentes --
+    let compRows = '';
+    comps.forEach(c => {
+        const typeLabel = c.type === 'resistor' ? 'Resistencia' : c.type === 'voltage_source' ? 'Fuente de Voltaje' : 'Fuente de Corriente';
+        const unit = c.type === 'resistor' ? 'O' : c.type === 'voltage_source' ? 'V' : 'A';
+        compRows += `<tr><td><span class="tag-comp">${c.id}</span></td><td>${typeLabel}</td><td>${c.value} ${unit}</td></tr>`;
+    });
+    steps.push({
+        title: '?? Identificar Componentes del Circuito',
+        html: `
+            <div class="step-card">
+                <p>El primer paso del <strong>Análisis Nodal Modificado (MNA)</strong> es identificar todos los elementos del circuito: resistencias, fuentes de voltaje y fuentes de corriente.</p>
+                <div class="step-highlight-box">
+                    ?? El <strong>MNA</strong> es un método sistemático para resolver circuitos eléctricos basado en la Ley de Kirchhoff de Corrientes (KCL) aplicada a cada nodo independiente.
+                </div>
+                <table class="step-table">
+                    <thead><tr><th>ID</th><th>Tipo</th><th>Valor</th></tr></thead>
+                    <tbody>${compRows || '<tr><td colspan="3">Sin componentes</td></tr>'}</tbody>
+                </table>
+                <p style="margin-top:12px;">Se encontraron: <strong>${resistors.length} resistencia(s)</strong>, <strong>${vSources.length} fuente(s) de voltaje</strong>, <strong>${iSources.length} fuente(s) de corriente</strong>.</p>
+            </div>`
+    });
+
+    // -- PASO 2: Identificar nodos --
+    let nodeRows = '';
+    let nCount = 0;
+    allReps.forEach(rep => {
+        const v = nodeVoltages[rep];
+        const name = nodeRepToName[rep];
+        const isGnd = rep === groundRep;
+        nodeRows += `<tr>
+            <td><span class="tag-node">${name}</span></td>
+            <td>${isGnd ? '?? Nodo de tierra (referencia)' : `Nodo independiente #${++nCount}`}</td>
+            <td class="${isGnd ? '' : 'val-v'}">${v !== undefined ? v.toFixed(4) + ' V' : '—'}</td>
+        </tr>`;
+    });
+
+    const N = Object.values(nodeMap || {}).filter(i => i > 0).length;
+    const M = vSources.length;
+    steps.push({
+        title: '?? Identificar Nodos Eléctricos',
+        html: `
+            <div class="step-card">
+                <p>Los nodos son los puntos de conexión donde dos o más elementos se unen. El <strong>nodo de tierra</strong> se define como referencia (0 V). Se aplica KCL a los nodos independientes (no tierra).</p>
+                <div class="step-highlight-box">
+                    ?? Tamaño del sistema de ecuaciones: <strong>${N} incógnita(s) de voltaje</strong> + <strong>${M} incógnita(s) de corriente</strong> = <strong>${N+M} ecuaciones en total</strong>.
+                </div>
+                <table class="step-table">
+                    <thead><tr><th>Nodo</th><th>Descripción</th><th>Voltaje Calculado</th></tr></thead>
+                    <tbody>${nodeRows}</tbody>
+                </table>
+            </div>`
+    });
+
+    // -- PASO 3: Construir la Matriz G (conductancias) --
+    let gExplanation = '';
+    if (resistors.length > 0) {
+        gExplanation += `<p>Para cada resistencia, su <em>conductancia</em> g = 1/R se agrega a la diagonal de la matriz G:</p><ul style="color:#94a3b8; font-size:13px; padding-left:18px; line-height:1.8;">`;
+        resistors.forEach(r => {
+            const R = Math.max(parseFloat(r.value) || 0, 1e-4);
+            const g = (1 / R);
+            const terms = r.getTerminals();
+            const n1 = nodeRepToName[dsu.find(`${terms[0].x},${terms[0].y}`)];
+            const n2 = nodeRepToName[dsu.find(`${terms[1].x},${terms[1].y}`)];
+            gExplanation += `<li><span class="tag-comp">${r.id}</span>: R = ${R} O ? g = <strong>${g.toFixed(6)} S</strong> entre <span class="tag-node">${n1}</span> y <span class="tag-node">${n2}</span></li>`;
+        });
+        gExplanation += '</ul>';
+    } else {
+        gExplanation = '<p style="color:#64748b;">No hay resistencias en el circuito.</p>';
+    }
+    steps.push({
+        title: '?? Construir la Matriz de Conductancias [G]',
+        html: `
+            <div class="step-card">
+                <p>La <strong>matriz G</strong> representa las conductancias (g = 1/R) de las resistencias del circuito. Es la submatriz principal de la matriz MNA.</p>
+                <div class="step-formula">Regla: G[i][i] += g  (suma en diagonal)
+G[i][j] -= g  (resta en cruzada, si ambos nodos ? GND)</div>
+                ${gExplanation}
+                <div class="step-highlight-box" style="background:rgba(245,158,11,0.06); border-color:rgba(245,158,11,0.2);">
+                    ?? La diagonal de G siempre es positiva. Los elementos fuera de la diagonal son negativos (conductancias entre nodos distintos).
+                </div>
+            </div>`
+    });
+
+    // -- PASO 4: Fuentes de voltaje ? matrices B, C, D --
+    let vsExplanation = '';
+    if (vSources.length > 0) {
+        vsExplanation = `<p>Cada fuente de voltaje agrega una ecuación adicional al sistema y su corriente desconocida J<sub>k</sub>:</p><ul style="color:#94a3b8; font-size:13px; padding-left:18px; line-height:1.8;">`;
+        vSources.forEach((vs, k) => {
+            const terms = vs.getTerminals();
+            const nPlus  = nodeRepToName[dsu.find(`${terms[0].x},${terms[0].y}`)];
+            const nMinus = nodeRepToName[dsu.find(`${terms[1].x},${terms[1].y}`)];
+            vsExplanation += `<li><span class="tag-comp">${vs.id}</span> (${vs.value} V): terminal <strong>+</strong> en <span class="tag-node">${nPlus}</span>, terminal <strong>-</strong> en <span class="tag-node">${nMinus}</span>. Añade incógnita de corriente <strong>J${k+1}</strong>.</li>`;
+        });
+        vsExplanation += '</ul>';
+    } else {
+        vsExplanation = '<p style="color:#64748b;">No hay fuentes de voltaje en el circuito.</p>';
+    }
+    steps.push({
+        title: '?? Incorporar Fuentes de Voltaje [B, C, D]',
+        html: `
+            <div class="step-card">
+                <p>Las fuentes de voltaje no tienen conductancia directa, pero imponen la diferencia de voltaje entre dos nodos. Se añaden las submatrices <strong>B</strong> y <strong>C</strong> (transpuesta de B) y el vector de voltajes Z.</p>
+                <div class="step-formula">Ecuación constitutiva:  V(+) - V(-) = V_fuente
+Aporte al KCL:         J entra en el nodo (+)
+                        J sale del nodo  (-)</div>
+                ${vsExplanation}
+            </div>`
+    });
+
+    // -- PASO 5: Fuentes de corriente ? vector Z --
+    let isExplanation = '';
+    if (iSources.length > 0) {
+        isExplanation = `<p>Las fuentes de corriente inyectan corriente directamente en los nodos:</p><ul style="color:#94a3b8; font-size:13px; padding-left:18px; line-height:1.8;">`;
+        iSources.forEach(is => {
+            const terms = is.getTerminals();
+            const n1 = nodeRepToName[dsu.find(`${terms[0].x},${terms[0].y}`)];
+            const n2 = nodeRepToName[dsu.find(`${terms[1].x},${terms[1].y}`)];
+            const I = parseFloat(is.value) || 0;
+            isExplanation += `<li><span class="tag-comp">${is.id}</span> (${I} A): Inyecta <strong>+${I} A</strong> en <span class="tag-node">${n1}</span> y extrae <strong>-${I} A</strong> de <span class="tag-node">${n2}</span>.</li>`;
+        });
+        isExplanation += '</ul>';
+    } else {
+        isExplanation = '<p style="color:#64748b;">No hay fuentes de corriente en el circuito.</p>';
+    }
+    steps.push({
+        title: '? Incorporar Fuentes de Corriente ? Vector [Z]',
+        html: `
+            <div class="step-card">
+                <p>Las fuentes de corriente se incorporan directamente en el vector de términos independientes <strong>Z</strong>. Una fuente que apunta hacia un nodo inyecta corriente positiva; si apunta hacia afuera, corriente negativa.</p>
+                <div class="step-formula">KCL en nodo N_i:
+S(corrientes entrantes) = S(corrientes salientes)
+? Z[i] += I_fuente (si la corriente entra en N_i)
+? Z[i] -= I_fuente (si la corriente sale de N_i)</div>
+                ${isExplanation}
+            </div>`
+    });
+
+    // -- PASO 6: Sistema de ecuaciones A·x = Z --
+    steps.push({
+        title: '?? Sistema de Ecuaciones: A · x = Z',
+        html: `
+            <div class="step-card">
+                <p>La matriz completa <strong>A</strong> del MNA combina todas las submatrices:</p>
+                <div class="step-formula">     A        ·    x     =    Z
+[ G   B ] · [ V_nodos ]   =  [ I_fuentes_corriente ]
+[ C   D ]   [ J_fuentes ]      [ V_fuentes_voltaje  ]</div>
+                <div class="step-highlight-box">
+                    Donde:<br>
+                    • <strong>G</strong> = matriz de conductancias (N×N)<br>
+                    • <strong>B</strong> = incidencia de fuentes de voltaje (N×M)<br>
+                    • <strong>C</strong> = transpuesta de B (M×N)<br>
+                    • <strong>D</strong> = ceros para fuentes independientes<br>
+                    • <strong>N</strong> = ${N} nodo(s) incógnito(s), <strong>M</strong> = ${M} fuente(s) de voltaje<br>
+                    • Tamaño total: ${N+M}×${N+M}
+                </div>
+                <p>El sistema se resuelve usando <strong>Eliminación Gaussiana con pivoteo parcial</strong> para mayor estabilidad numérica.</p>
+            </div>`
+    });
+
+    // -- PASO 7: Voltajes de nodo --
+    let nodeVRows = '';
+    allReps.forEach(rep => {
+        const name = nodeRepToName[rep];
+        const v = nodeVoltages[rep];
+        nodeVRows += `<div class="result-row">
+            <span class="label">Voltaje en <span class="tag-node">${name}</span></span>
+            <span class="val val-v">${v !== undefined ? v.toFixed(4) + ' V' : '—'}</span>
+        </div>`;
+    });
+    steps.push({
+        title: '?? Resultados: Voltajes de Nodo',
+        html: `
+            <div class="step-card">
+                <p>Una vez resuelto el sistema A·x=Z, el vector solución <strong>x</strong> contiene los voltajes de cada nodo (respecto a tierra) y las corrientes de las fuentes de voltaje.</p>
+                ${nodeVRows}
+                <div class="step-highlight-box" style="margin-top:14px;">
+                    ? Los voltajes de nodo son la base para calcular voltajes entre ramas, corrientes y potencias en todo el circuito.
+                </div>
+            </div>`
+    });
+
+    // -- PASO 8: Corrientes y voltajes por componente --
+    let compResultHtml = '';
+    comps.forEach(comp => {
+        const res = componentResults[comp.id];
+        if (!res) return;
+        const unit = comp.type === 'resistor' ? 'O' : comp.type === 'voltage_source' ? 'V' : 'A';
+        const terms = comp.getTerminals();
+        const n1 = nodeRepToName[dsu.find(`${terms[0].x},${terms[0].y}`)];
+        const n2 = nodeRepToName[dsu.find(`${terms[1].x},${terms[1].y}`)];
+
+        let explanation = '';
+        if (comp.type === 'resistor') {
+            const R = Math.max(parseFloat(comp.value) || 1e-4, 1e-4);
+            explanation = `<div class="step-formula">V = V(${n1}) - V(${n2}) = ${(nodeVoltages[Object.keys(nodeVoltages).find(k => nodeRepToName[k] === n1)] || 0).toFixed(4)} - ${(nodeVoltages[Object.keys(nodeVoltages).find(k => nodeRepToName[k] === n2)] || 0).toFixed(4)} = ${res.voltage.toFixed(4)} V
+I = V / R = ${res.voltage.toFixed(4)} / ${R} = ${res.current.toFixed(4)} A
+P = V × I = ${res.voltage.toFixed(4)} × ${res.current.toFixed(4)} = ${res.power.toFixed(4)} W</div>`;
+        } else if (comp.type === 'voltage_source') {
+            explanation = `<div class="step-formula">V_fuente = ${comp.value} V  (impuesta)
+I = J (corriente de la fuente, calculada por MNA) = ${res.current.toFixed(4)} A
+P = -V × I = ${(-res.voltage * res.current).toFixed(4)} W  (potencia entregada)</div>`;
+        } else {
+            explanation = `<div class="step-formula">I_fuente = ${comp.value} A  (impuesta)
+V = V(${n1}) - V(${n2}) = ${res.voltage.toFixed(4)} V
+P = V × I = ${res.power.toFixed(4)} W  (potencia entregada)</div>`;
+        }
+
+        compResultHtml += `
+            <div style="margin-bottom:16px; padding:12px; border-radius:10px; border:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.02);">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+                    <span class="tag-comp">${comp.id}</span>
+                    <span style="color:#64748b; font-size:12px;">${comp.value} ${unit} | Entre <span class="tag-node">${n1}</span> y <span class="tag-node">${n2}</span></span>
+                </div>
+                ${explanation}
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px;">
+                    <div class="result-row" style="flex-direction:column; text-align:center; padding:6px;">
+                        <span class="label" style="font-size:11px;">Voltaje</span>
+                        <span class="val val-v">${res.voltage.toFixed(4)} V</span>
+                    </div>
+                    <div class="result-row" style="flex-direction:column; text-align:center; padding:6px;">
+                        <span class="label" style="font-size:11px;">Corriente</span>
+                        <span class="val val-i">${res.current.toFixed(4)} A</span>
+                    </div>
+                    <div class="result-row" style="flex-direction:column; text-align:center; padding:6px;">
+                        <span class="label" style="font-size:11px;">Potencia</span>
+                        <span class="val val-p">${res.power.toFixed(4)} W</span>
+                    </div>
+                </div>
+            </div>`;
+    });
+    steps.push({
+        title: '?? Corrientes, Voltajes y Potencias por Componente',
+        html: `
+            <div class="step-card">
+                <p>Con los voltajes de nodo conocidos, calculamos los valores para cada elemento aplicando la Ley de Ohm y las definiciones de potencia:</p>
+                ${compResultHtml}
+            </div>`
+    });
+
+    // -- PASO 9: Verificación KCL --
+    let kclVerif = '';
+    const nodeChecked = new Set();
+    allReps.forEach(rep => {
+        if (rep === groundRep) return;
+        let sumIn = 0, sumOut = 0;
+        comps.forEach(comp => {
+            const terms = comp.getTerminals();
+            const r1 = dsu.find(`${terms[0].x},${terms[0].y}`);
+            const r2 = dsu.find(`${terms[1].x},${terms[1].y}`);
+            const res = componentResults[comp.id];
+            if (!res) return;
+            if (r1 === rep) sumOut += res.current;
+            if (r2 === rep) sumIn  += res.current;
+        });
+        const name = nodeRepToName[rep];
+        const diff = Math.abs(sumIn - sumOut);
+        const ok = diff < 0.001;
+        kclVerif += `<div class="result-row">
+            <span class="label">Nodo <span class="tag-node">${name}</span>: SI_entrada - SI_salida</span>
+            <span class="val" style="color:${ok ? '#34d399' : '#f43f5e'}">${ok ? '? ' : '? '}${diff.toFixed(6)} A</span>
+        </div>`;
+    });
+    steps.push({
+        title: '? Verificación: Leyes de Kirchhoff (KCL + KVL)',
+        html: `
+            <div class="step-card">
+                <p><strong>KCL (Ley de Corrientes de Kirchhoff):</strong> La suma algebraica de corrientes en cada nodo debe ser cero. Verificamos que el error numérico sea despreciable (&lt; 0.001 A):</p>
+                ${kclVerif || '<p style="color:#64748b;">Sin nodos independientes para verificar.</p>'}
+                <div class="step-highlight-box" style="margin-top:12px; background:rgba(16,185,129,0.05); border-color:rgba(16,185,129,0.2);">
+                    <strong>KVL (Ley de Voltajes de Kirchhoff):</strong> La suma de caídas de voltaje en cualquier malla cerrada del circuito debe ser igual a cero. Esta condición se satisface automáticamente al resolver el sistema MNA, ya que los voltajes de nodo son consistentes.
+                </div>
+                <p style="margin-top:12px;">El análisis MNA garantiza que ambas leyes de Kirchhoff se cumplen simultáneamente en la solución.</p>
+            </div>`
+    });
+
+    return steps;
+}
+
+/**
+ * Renderiza el modal de análisis paso a paso con los pasos generados.
+ */
+function renderStepModal(steps) {
+    let currentStep = 0;
+    const overlay   = document.getElementById('step-modal-overlay');
+    const content   = document.getElementById('step-content');
+    const counter   = document.getElementById('step-counter');
+    const fill      = document.getElementById('step-progress-fill');
+    const crumbBar  = document.getElementById('step-breadcrumb');
+    const btnPrev   = document.getElementById('step-prev');
+    const btnNext   = document.getElementById('step-next');
+
+    const render = (idx) => {
+        currentStep = Math.max(0, Math.min(idx, steps.length - 1));
+        const step = steps[currentStep];
+
+        content.innerHTML = step.html;
+        counter.textContent = `Paso ${currentStep + 1} de ${steps.length}`;
+        fill.style.width = `${((currentStep + 1) / steps.length) * 100}%`;
+
+        btnPrev.disabled = currentStep === 0;
+        btnNext.textContent = currentStep === steps.length - 1 ? '? Finalizar' : 'Siguiente ?';
+
+        // Breadcrumb
+        crumbBar.innerHTML = steps.map((s, i) =>
+            `<span class="step-crumb ${i === currentStep ? 'active' : ''}" onclick="renderStepGoTo(${i})">${i + 1}. ${s.title.replace(/^[^\s]+\s/, '')}</span>`
+        ).join('');
+
+        // MathJax render si existe
+        if (window.MathJax) MathJax.typesetPromise([content]).catch(() => {});
+        content.scrollTop = 0;
+    };
+
+    // Exponer función global para breadcrumb clicks
+    window.renderStepGoTo = (idx) => render(idx);
+
+    btnPrev.onclick = () => render(currentStep - 1);
+    btnNext.onclick = () => {
+        if (currentStep === steps.length - 1) {
+            overlay.classList.add('hidden');
+        } else {
+            render(currentStep + 1);
+        }
+    };
+
+    document.getElementById('step-modal-close').onclick = () => overlay.classList.add('hidden');
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add('hidden'); };
+
+    overlay.classList.remove('hidden');
+    render(0);
+}

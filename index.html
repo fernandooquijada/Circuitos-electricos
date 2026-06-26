@@ -84,18 +84,27 @@
                         <span>Thévenin (A/B)</span>
                     </button>
                     <div class="divider"></div>
-                    <!-- Controles de Orientación -->
-                    <div class="direction-control">
-                        <button class="dir-btn active" id="dir-h" title="Componentes Horizontales">H</button>
-                        <button class="dir-btn" id="dir-v" title="Componentes Verticales">V</button>
+                    <!-- Controles de Orientación 4 direcciones -->
+                    <div class="direction-control-4">
+                        <span class="dir-label">Orientar:</span>
+                        <div class="dir-grid">
+                            <button class="dir-btn4" id="dir-up" title="Arriba (terminal + abajo)">↑</button>
+                            <button class="dir-btn4 active" id="dir-right" title="Derecha (terminal + izquierda)">→</button>
+                            <button class="dir-btn4" id="dir-down" title="Abajo (terminal + arriba)">↓</button>
+                            <button class="dir-btn4" id="dir-left" title="Izquierda (terminal + derecha)">←</button>
+                        </div>
                     </div>
                     <button class="tool-btn" id="btn-rotate" title="Rotar Componente Seleccionado (Atajo: R)">
                         <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
                         <span>Rotar (R)</span>
                     </button>
                     <div class="spacer"></div>
+                    <button class="tool-btn btn-solve" id="btn-solve" title="Analizar el circuito paso a paso">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></svg>
+                        <span>⚡ Resolver</span>
+                    </button>
                     <button class="tool-btn btn-secondary" id="btn-clear" title="Borrar todo el lienzo">
-                        <span>Limpiar Lienzo</span>
+                        <span>Limpiar</span>
                     </button>
                 </div>
 
@@ -144,7 +153,7 @@
                             </table>
                         </div>
                         <button class="btn btn-primary" id="btn-generate-report" style="width: 100%; margin-top: 16px;">
-                            ⚙️ Paso a Paso: Explicar Cálculos
+                            🔬 Análisis Paso a Paso
                         </button>
                     </div>
 
@@ -222,6 +231,29 @@
                 </div>
             </aside>
         </main>
+    </div>
+
+    <!-- Modal de Análisis Paso a Paso -->
+    <div id="step-modal-overlay" class="step-modal-overlay hidden">
+        <div class="step-modal-container glass">
+            <div class="step-modal-header">
+                <div class="step-modal-title">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
+                    <h2>⚡ Análisis de Circuito — Paso a Paso</h2>
+                </div>
+                <button id="step-modal-close" class="step-modal-close">✕</button>
+            </div>
+            <div class="step-progress-bar">
+                <div id="step-progress-fill" class="step-progress-fill"></div>
+            </div>
+            <div id="step-breadcrumb" class="step-breadcrumb"></div>
+            <div id="step-content" class="step-content"></div>
+            <div class="step-nav">
+                <button id="step-prev" class="btn btn-secondary">← Anterior</button>
+                <div id="step-counter" class="step-counter">Paso 1 de 1</div>
+                <button id="step-next" class="btn btn-primary">Siguiente →</button>
+            </div>
+        </div>
     </div>
 
     <!-- Scripts importados en orden jerárquico -->
