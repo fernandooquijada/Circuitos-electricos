@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>El simulador super wow de Fernando - Simulador de Circuitos CD</title>
+    
+    <!-- Tipografías de Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- MathJax para visualización de ecuaciones matemáticas -->
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['\\(', '\\)'], ['$', '$']],
+                displayMath: [['\\[', '\\]'], ['$$', '$$']]
+            },
+            svg: {
+                fontCache: 'global'
+            }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+    <!-- Archivo de estilos principal -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Encabezado de la Plataforma -->
+        <header class="app-header glass">
+            <div class="header-logo">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="logo-icon">
+                    <path d="M2 12h3l2-6 4 12 3-8 2 4 1 2h7"/>
+                </svg>
+                <h1>El simulador super wow de <span>Fernando</span></h1>
+            </div>
+            <div class="header-status">
+                <span class="status-indicator-green"></span>
+                <span>Resolución en Tiempo Real Activa</span>
+            </div>
+        </header>
+
+        <!-- Contenedor Principal (Lienzo + Barra Lateral) -->
+        <main class="app-body">
+            <!-- Sección Izquierda: Área del Simulador -->
+            <section class="simulator-section">
+                <!-- Barra de herramientas (Toolbar) -->
+                <div class="toolbar glass">
+                    <button class="tool-btn active" id="btn-select" title="Seleccionar y Mover Componentes">
+                        <svg viewBox="0 0 24 24" class="icon"><path d="M5.5 2v14.5l3.8-3.8 2.2 4.9 2.2-.9-2.2-4.9 5.3-.2z" fill="currentColor"/></svg>
+                        <span>Seleccionar</span>
+                    </button>
+                    <button class="tool-btn" id="btn-wire" title="Dibujar Cables de Conexión (Clic y arrastrar)">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M2 22 L22 2 M6 18h4m-4-4h2"/></svg>
+                        <span>Cable</span>
+                    </button>
+                    <div class="divider"></div>
+                    <button class="tool-btn" id="btn-resistor" title="Agregar Resistencia (Hacer doble clic para cambiar valor)">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="9" width="12" height="6" rx="2"/><path d="M2 12h4m12 0h4"/></svg>
+                        <span>Resistencia</span>
+                    </button>
+                    <button class="tool-btn" id="btn-voltage" title="Agregar Fuente de Voltaje de CD">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="8"/><path d="M12 9v6M9 12h6"/></svg>
+                        <span>Fuente V</span>
+                    </button>
+                    <button class="tool-btn" id="btn-current" title="Agregar Fuente de Corriente de CD">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 15 l-3-3 3-3"/></svg>
+                        <span>Fuente I</span>
+                    </button>
+                    <button class="tool-btn" id="btn-ground" title="Agregar Tierra de Referencia (Establece el nodo de 0 V)">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2v14M4 16h16M7 19h10M10 22h4"/></svg>
+                        <span>Tierra</span>
+                    </button>
+                    <div class="divider"></div>
+                    <button class="tool-btn btn-danger" id="btn-delete" title="Borrar Componentes o Cables">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2M10 11v6M14 11v6"/></svg>
+                        <span>Borrar</span>
+                    </button>
+                    <button class="tool-btn btn-cyan" id="btn-thevenin" title="Seleccionar dos nodos para calcular el Equivalente de Thévenin">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="7" cy="12" r="3"/><circle cx="17" cy="12" r="3"/><path d="M10 12h4"/></svg>
+                        <span>Thévenin (A/B)</span>
+                    </button>
+                    <div class="divider"></div>
+                    <!-- Controles de Orientación -->
+                    <div class="direction-control">
+                        <button class="dir-btn active" id="dir-h" title="Componentes Horizontales">H</button>
+                        <button class="dir-btn" id="dir-v" title="Componentes Verticales">V</button>
+                    </div>
+                    <button class="tool-btn" id="btn-rotate" title="Rotar Componente Seleccionado (Atajo: R)">
+                        <svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                        <span>Rotar (R)</span>
+                    </button>
+                    <div class="spacer"></div>
+                    <button class="tool-btn btn-secondary" id="btn-clear" title="Borrar todo el lienzo">
+                        <span>Limpiar Lienzo</span>
+                    </button>
+                </div>
+
+                <!-- Contenedor del Lienzo -->
+                <div class="canvas-container glass">
+                    <canvas id="circuit-canvas"></canvas>
+                    
+                    <!-- Barra de estado del Canvas -->
+                    <div class="canvas-status">
+                        <span>Rejilla: 20px Snap</span>
+                        <span>Doble clic en componentes para modificar su valor</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Sección Derecha: Barra Lateral de Análisis y Teoría -->
+            <aside class="sidebar-section glass">
+                <!-- Pestañas Superiores -->
+                <div class="sidebar-tabs">
+                    <button class="tab-btn active" id="tab-results">Resultados</button>
+                    <button class="tab-btn" id="tab-kirchhoff">Kirchhoff</button>
+                    <button class="tab-btn" id="tab-thevenin">Thévenin</button>
+                    <button class="tab-btn" id="tab-theory">Teoría</button>
+                </div>
+
+                <!-- Contenido de las pestañas -->
+                <div class="sidebar-content">
+                    <!-- Panel 1: Resultados Generales -->
+                    <div class="panel-wrapper" id="panel-results">
+                        <h3>Voltajes, Corrientes y Potencias</h3>
+                        <p class="panel-desc">Valores calculados para cada rama activa en el circuito.</p>
+                        
+                        <div class="table-container">
+                            <table class="results-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Voltaje (\(V\))</th>
+                                        <th>Corriente (\(I\))</th>
+                                        <th>Potencia (\(P\))</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="results-table-body">
+                                    <!-- Cargado dinámicamente -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-primary" id="btn-generate-report" style="width: 100%; margin-top: 16px;">
+                            ⚙️ Paso a Paso: Explicar Cálculos
+                        </button>
+                    </div>
+
+                    <!-- Panel 2: Leyes de Kirchhoff -->
+                    <div class="panel-wrapper hidden" id="panel-kirchhoff">
+                        <h3>Leyes de Kirchhoff</h3>
+                        <p class="panel-desc">Estudio detallado de la conservación de carga y energía en nodos y mallas.</p>
+                        
+                        <div class="kirchhoff-section">
+                            <h4>1. Ley de Corrientes (KCL)</h4>
+                            <div id="kirchhoff-kcl-details">
+                                <!-- Dinámico -->
+                            </div>
+                        </div>
+
+                        <div class="kirchhoff-section" style="margin-top:20px;">
+                            <h4>2. Ley de Voltajes (KVL)</h4>
+                            <div id="kirchhoff-kvl-details">
+                                <!-- Dinámico -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 3: Teorema de Thévenin -->
+                    <div class="panel-wrapper hidden" id="panel-thevenin">
+                        <h3>Equivalente de Thévenin</h3>
+                        <p class="panel-desc">Reduce el circuito a una sola fuente y una resistencia equivalentes.</p>
+                        
+                        <div id="thevenin-terminals-status">
+                            <!-- Estado de selección de terminales A y B -->
+                        </div>
+
+                        <div class="thevenin-results hidden" id="thevenin-results-wrapper">
+                            <div style="display:flex; justify-content:space-between; margin-bottom:15px;">
+                                <div class="thevenin-metric-card">
+                                    <span class="label">Voltaje de Thévenin</span>
+                                    <span class="value cyan" id="val-vth">0.00 V</span>
+                                </div>
+                                <div class="thevenin-metric-card">
+                                    <span class="label">Resistencia Thévenin</span>
+                                    <span class="value amber" id="val-rth">0.00 Ω</span>
+                                </div>
+                            </div>
+
+                            <h4>Esquema del Equivalente:</h4>
+                            <div style="display:flex; justify-content:center; margin:10px 0;">
+                                <canvas id="thevenin-canvas" width="230" height="120"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 4: Teoría y Presets -->
+                    <div class="panel-wrapper hidden" id="panel-theory">
+                        <!-- Sub-pestañas de Teoría -->
+                        <div class="theory-tabs">
+                            <button class="theory-tab-btn active" id="theory-ohm">Ohm</button>
+                            <button class="theory-tab-btn" id="theory-kcl">KCL (LKI)</button>
+                            <button class="theory-tab-btn" id="theory-kvl">KVL (LKV)</button>
+                            <button class="theory-tab-btn" id="theory-thevenin">Thévenin</button>
+                        </div>
+
+                        <!-- Visor de Teoría -->
+                        <div class="theory-body" id="theory-content-display">
+                            <!-- Rellenado dinámicamente -->
+                        </div>
+
+                        <!-- Selector de Circuitos Prediseñados (Presets) -->
+                        <div class="presets-section">
+                            <h4>Cargar Circuitos de Prueba:</h4>
+                            <div class="presets-grid" id="presets-list">
+                                <!-- Lista de presets cargados dinámicamente -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Scripts importados en orden jerárquico -->
+    <script src="js/solver.js"></script>
+    <script src="js/circuit.js"></script>
+    <script src="js/canvas.js"></script>
+    <script src="js/theory.js"></script>
+    <script src="js/ui.js"></script>
+</body>
+</html>
